@@ -128,11 +128,16 @@ impl Entry {
 
         this
     }
+
+    #[inline(always)]
+    const fn raw_addr(&self) -> PhysAddr {
+        PhysAddr::new(self.pagenum() as usize * PAGE_SIZE)
+    }
+
     /// Returns the physical address associated with this entry if it is present.
     #[inline(always)]
     fn addr(&self) -> Option<PhysAddr> {
-        self.present()
-            .then(|| PhysAddr::new(self.pagenum() * PAGE_SIZE))
+        self.present().then(|| self.raw_addr())
     }
 
     #[inline(always)]
@@ -271,7 +276,7 @@ impl PageTableOps for ArchPageTable {
     unsafe fn unmap_range(
         &mut self,
         pages: IterPage,
-        _deallocate: bool,
+        deallocate: bool,
         lazy: bool,
     ) -> Result<(), MapToError> {
         for page in pages {
@@ -283,7 +288,19 @@ impl PageTableOps for ArchPageTable {
             }
         }
 
-        todo!("TLB Shootdown")
+        super::tlb::flush_cache_pages(pages);
+        if deallocate {
+            for page in pages {
+                let addr = unsafe { self.addr_of_invalid(page) };
+                if addr != PhysAddr::null() {
+                    unsafe {
+                        pmm::deallocate_frame(Frame::containing(addr))
+                            .expect("Failed to deallocate on unmap()")
+                    };
+                }
+            }
+        }
+        Ok(())
     }
 
     unsafe fn set_flags_range(
@@ -306,6 +323,8 @@ impl PageTableOps for ArchPageTable {
                 None => return Err(MapToError::NotMapped),
             }
         }
+
+        super::tlb::flush_cache_pages(pages);
         Ok(())
     }
 }
@@ -411,6 +430,18 @@ impl ArchPageTable {
         } else {
             Err(MapToError::NotMapped)
         }
+    }
+
+    unsafe fn addr_of_invalid(&self, page: Page) -> PhysAddr {
+        let entry = unsafe {
+            self.get_entry(page)
+                .expect("Entry doesn't exist expected the last level entry to be invalid")
+                .as_ref()
+        };
+        let addr = entry.raw_addr();
+        assert!(!entry.present());
+
+        addr
     }
 }
 
