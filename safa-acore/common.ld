@@ -1,3 +1,14 @@
+/* Define the program headers we want so the bootloader gives us the right */
+/* MMU permissions; this also allows us to exert more control over the linking */
+/* process. */
+PHDRS
+{
+    text    PT_LOAD;
+    rodata  PT_LOAD;
+    data    PT_LOAD;
+    percpu  PT_LOAD;
+}
+
 SECTIONS
 {
     /* We want to be placed in the topmost 2GiB of the address space, for optimisations */
@@ -24,8 +35,19 @@ SECTIONS
         *(.percpu.initializers)
         section_per_cpu_init_end = .;
 
+
+        . = ALIGN(16);
+        export_sym_start = .;
+        *(.exportsym)
+        export_sym_end = .;
+
+        export_str_start = .;
+        *(.exportstr)
+        export_str_end = .;
         *(.got .got.*)
     } :rodata
+
+
     section_rodata_end = .;
 
     /* Move to the next memory page for .data */
