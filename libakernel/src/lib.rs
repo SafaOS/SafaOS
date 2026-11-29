@@ -5,6 +5,7 @@
 #![feature(try_trait_v2)]
 #![feature(sync_unsafe_cell)]
 #![feature(core_io)]
+#![feature(linkage)]
 
 extern crate alloc;
 pub mod bootloader;
@@ -15,6 +16,7 @@ pub mod io;
 pub mod kalloc;
 pub mod logging;
 pub mod misc;
+pub mod modules;
 pub mod oninit;
 pub mod paging;
 pub mod panic;
@@ -26,3 +28,5 @@ pub mod sync;
 pub mod task;
 pub mod time;
 pub mod vmm;
+
+pub use macros::export;

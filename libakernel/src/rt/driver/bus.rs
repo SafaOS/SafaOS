@@ -35,5 +35,4 @@ pub trait GenericBusDriver {
     fn match_drv(&self, drv: &GenericDriver) -> bool;
     // After match is called
     fn prob_drv(&self, device: &mut GenericDevice);
-    fn abi_name(&self) -> &str;
 }

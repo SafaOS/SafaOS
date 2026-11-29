@@ -12,11 +12,14 @@
 extern crate alloc;
 mod arch;
 mod bootloader;
+mod elf;
 mod eve;
 mod logging;
 mod mem;
+mod modules;
 mod stacktrace;
 pub use libakernel::collections;
+use libakernel::export;
 pub use libakernel::ffi;
 pub use libakernel::future;
 use libakernel::logging::FFIArguments;
@@ -39,7 +42,7 @@ use core::panic::PanicInfo;
 use crate::stacktrace::StackTrace;
 use crate::{bootloader::HHDM, eve::eve_main};
 
-#[unsafe(no_mangle)]
+#[export]
 pub extern "C" fn Safa_kpanic(info: FFIArguments) -> ! {
     let trace = unsafe { StackTrace::current() };
     unsafe { logging::panic_mode() };
@@ -78,10 +81,6 @@ extern "C" fn kmain() -> ! {
     arch::boot::init_phase1();
 
     logging::info!("boot", "Phase 1 completed HHDM={:?}", &*HHDM);
-    for mmap in bootloader::memory_map() {
-        logging::debug!("boot", "memory map: {:#?}", mmap);
-    }
-
     logging::init();
 
     percpu::init_bsp_all();

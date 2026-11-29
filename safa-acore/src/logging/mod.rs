@@ -17,10 +17,11 @@ pub use crate::terminal::__tprint as tprint;
 #[allow(unused)]
 pub use crate::terminal::__tprintln as tprintln;
 
+use libakernel::export;
 pub use libakernel::logging::*;
 
-#[unsafe(no_mangle)]
-extern "C" fn SafaLogger_log(record: &LogRecord) {
+#[export]
+fn SafaLogger_log(record: &LogRecord) {
     let mut amount_of_sinks = NEXT_SINK.load(Ordering::Relaxed);
 
     for (meta, sink) in LOGGING_SINKS.iter() {

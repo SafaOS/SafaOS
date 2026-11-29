@@ -492,4 +492,5 @@ oninit::define_routine! {
             logging::debug!(Terminal, "Registered logger");
         }
     };
+    pub unsafe fn TERMINAL_INI = with ADD_LOGGER || {};
 }

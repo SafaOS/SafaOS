@@ -6,6 +6,17 @@ use core::{
     ptr::NonNull,
 };
 
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct ExportedSym {
+    pub name: *const i8,
+    pub name_len: usize,
+    pub addr: *const (),
+}
+
+unsafe impl Send for ExportedSym {}
+unsafe impl Sync for ExportedSym {}
+
 /// Type erased &self pointer for use with generated trait vtable
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]

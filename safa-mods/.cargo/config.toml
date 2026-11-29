@@ -1,0 +1,19 @@
+[build]
+target = ["target-aarch64.json", "target-x86_64.json"]
+
+[env]
+CARGO_UNSTABLE_JSON_TARGET_SPEC = "true"
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+overflow-checks = true
+panic = "abort"
+
+[unstable]
+build-std = ["core", "alloc"]
+json-target-spec = true
+panic-abort-tests = true
+# We have to build std to ensure our compiler options are applied over there.
+unstable-options = true

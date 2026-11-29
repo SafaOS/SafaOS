@@ -5,8 +5,11 @@ use core::{num::NonZero, ptr::NonNull};
 use crate::{
     arch::ArchCpuID,
     bootloader::{MemoryRegion, MemoryType},
+    logging,
     misc::{PhysAddr, VirtAddr},
+    modules::MODULES_INI,
 };
+use libakernel::oninit;
 use limine::{
     BaseRevision,
     module::{INTERNAL_MODULE_REQUIRED, InternalModule},
@@ -204,4 +207,17 @@ pub fn symbols_file() -> Option<&'static [u8]> {
                 .map(|f| f.data())
         })
         .flatten()
+}
+
+oninit::define_routine! {
+    unsafe fn LOAD_MODULES = with MODULES_INI || {
+        logging::info!("modules", "loading...");
+        MODULES_REQUEST.response().map(|r| r.modules().iter().filter(|f| f.path().ends_with(".amod")).for_each(|m| {
+            if let Err(e) = crate::modules::module_load(m.data()) {
+                logging::error!("modules", "failed to load: {}, {e:?}", m.path());
+            } else {
+                logging::info!("modules", "loaded: {}", m.path());
+            }
+        }));
+    };
 }

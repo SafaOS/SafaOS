@@ -1,0 +1,13 @@
+[package]
+name = "safa-mods"
+version = "0.1.0"
+edition = "2024"
+description = "The core SafaOS mods (drivers)"
+
+[lib]
+crate-type = ["cdylib"]
+name = "safa_io"
+path = "io/main.rs"
+
+[dependencies]
+libakernel = { path = "../libakernel" }

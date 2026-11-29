@@ -98,3 +98,9 @@ impl Iterator for IterPage {
         }
     }
 }
+
+impl ExactSizeIterator for IterPage {
+    fn len(&self) -> usize {
+        (self.end.addr() - self.start.addr()) / PAGE_SIZE
+    }
+}
