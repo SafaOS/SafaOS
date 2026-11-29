@@ -1,18 +1,14 @@
-use core::{alloc::Layout, ptr::NonNull};
+use core::alloc::Layout;
 
 use crate::{
     collections::{LinkedRBTree, QueryFor},
-    mem::slab::SCacheFlags,
+    mem::slab::{self},
 };
-use alloc::alloc::{AllocError, Allocator};
+use alloc::alloc::AllocError;
 
 use crate::{
-    mem::{
-        slab::{INI_SLAB, SlabCacheRef, slab_cache_create},
-        vmm::{Location, VMMAllocError, VMMMFlags},
-    },
+    mem::vmm::{Location, VMMAllocError, VMMMFlags},
     misc::VirtAddr,
-    oninit,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -179,34 +175,13 @@ impl VMADescriptor {
     }
 }
 
-oninit::define! {
-    pub(super) unsafe static VMA_SLAB: SlabCacheRef = with INI_SLAB || {
-        slab_cache_create(
-                &"VMA",
-                Layout::from_size_align(VMATree::SIZE_OF_NODE, 8)
-                    .expect("Failed to create layout for VMA node"),
-                None,
-                None,
-                SCacheFlags::empty(),
-            )
-            .expect("Failed to create Slab Cache for VMAs")
-    };
-}
-
-#[derive(Debug, Clone, Copy)]
-struct VMAAlloc;
-
-unsafe impl Allocator for VMAAlloc {
-    fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
-        _ = layout;
-        VMA_SLAB.allocate().map_err(|_| AllocError)
-    }
-
-    unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
-        assert_eq!(layout.size(), VMATree::SIZE_OF_NODE);
-        VMA_SLAB.free(ptr);
-    }
-}
+slab::quick_slab!(
+    "VMA",
+    VMAAlloc,
+    Layout::from_size_align(VMATree::SIZE_OF_NODE, 8)
+        .expect("Failed to create layout for VMA node"),
+    VMA_SLAB
+);
 
 pub struct VMATree {
     addr: VirtAddr,

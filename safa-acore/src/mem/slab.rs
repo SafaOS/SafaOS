@@ -67,3 +67,60 @@ oninit::define_routine! {
         }
     };
 }
+
+#[macro_export]
+macro_rules! __quick_slab {
+    ($name:literal, $ty:ident, $layout:expr, $on_init_name:ident) => {
+        use crate::mem::slab::INI_SLAB;
+        crate::oninit::define! {
+            pub(super) unsafe static $on_init_name: crate::mem::slab::SlabCacheRef = with INI_SLAB || {
+                crate::mem::slab::slab_cache_create(
+                        &$name,
+                        $layout,
+                        None,
+                        None,
+                        crate::mem::slab::SCacheFlags::empty(),
+                    )
+                    .expect("Failed to create Slab Cache for VMAs")
+            };
+        }
+
+        #[derive(Debug, Clone, Copy)]
+        struct $ty;
+        impl $ty {
+            fn __slab() -> &'static crate::mem::slab::SlabCacheRef {
+                &*$on_init_name
+            }
+        }
+
+        mod __priv {
+            use core::alloc::{AllocError, Allocator, AllocatorClone, Layout};
+            use core::ptr::NonNull;
+            use super::*;
+            unsafe impl Allocator for $ty {
+                fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
+                    _ = layout;
+                    Self::__slab().allocate().map_err(|_| AllocError)
+                }
+
+                unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
+                    let expected: Layout = $layout;
+                    assert!(
+                        layout.size() <= expected.size(),
+                        "Layout: {layout:?} is too big for: {expected:?}",
+                    );
+
+                    assert!(
+                        layout.align() <= expected.align(),
+                        "Layout: {layout:?} alignment doesn't match: {expected:?}",
+                    );
+                    Self::__slab().free(ptr);
+                }
+            }
+
+            unsafe impl AllocatorClone for $ty {}
+        }
+    };
+}
+
+pub use __quick_slab as quick_slab;

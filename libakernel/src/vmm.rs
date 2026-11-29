@@ -2,6 +2,7 @@
 use core::ptr::NonNull;
 
 use alloc::alloc::{AllocError, Allocator};
+use thiserror::Error;
 
 use crate::{
     ffi::{FFIResult, FFIStr},
@@ -84,17 +85,22 @@ pub enum VMMAllocMode {
     Lazy,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[repr(u8)]
 pub enum VMMAllocError {
+    #[error("Out Of Memory")]
     OutOfMemory,
+    #[error("Out Of Range")]
     OutOfRange,
+    #[error("Memory Region Already In Use: {at:?},{size}b,{flags:?}")]
     UsedBy {
         at: VirtAddr,
         size: usize,
         flags: VMMMFlags,
     },
+    #[error("Memory Region Already In Use")]
     Used,
+    #[error("Memory Region Invalid Size")]
     InvalidSize,
 }
 

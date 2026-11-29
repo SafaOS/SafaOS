@@ -15,6 +15,7 @@ use crate::{
     sync::IntSpinLock,
 };
 
+use libakernel::pmm::phys_to_virt;
 pub use libakernel::vmm::*;
 #[unsafe(no_mangle)]
 extern "C" fn SafaM_vm_map_new(
@@ -65,6 +66,7 @@ impl VirtualMemoryManager {
     }
 
     /// Prints debug information about the regions in the VMA tree.
+    #[allow(unused)]
     pub fn debug_regions(&self) {
         let inner = self.inner.lock();
         let mut iter = inner.iter();
@@ -422,6 +424,46 @@ impl VirtualMemoryManager {
 }
 
 unsafe impl Send for VirtualMemoryManager {}
+
+/// Copies memory from `obj` to a given page_table starting to `addr`.
+///
+/// Safety: Will overwrite memory at `addr`, page table must also not change the mapping of `addr` while this runs.
+pub unsafe fn copy_to_page_table(page_table: &mut PageTable, addr: VirtAddr, obj: &[u8]) {
+    let pages_required = obj.len().div_ceil(PAGE_SIZE) + 1;
+    let mut copied = 0;
+    let mut to_copy = obj.len();
+
+    for i in 0..pages_required {
+        let page = Page::containing(addr + copied);
+        let diff = if i == 0 { addr - page.addr() } else { 0 };
+        let will_copy = if (to_copy + diff) >= PAGE_SIZE {
+            PAGE_SIZE - diff
+        } else {
+            to_copy
+        };
+
+        if will_copy == 0 {
+            return;
+        }
+
+        let frame = unsafe { page_table.get_frame_of(page) };
+        let Some(frame) = frame else {
+            panic!("attempt to copy to an unmapped page: {page:?}");
+        };
+
+        let virt_addr = phys_to_virt(frame.addr() + diff);
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                obj.as_ptr().byte_add(copied),
+                virt_addr.into_ptr(),
+                will_copy,
+            );
+        }
+
+        copied += will_copy;
+        to_copy -= will_copy;
+    }
+}
 
 oninit::define_routine! {
     pub unsafe fn INI_VMM_DEPS = with VMA_SLAB || {};
