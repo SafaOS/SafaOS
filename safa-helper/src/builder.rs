@@ -9,10 +9,7 @@ use std::{
 use thiserror::Error;
 use utils::ArchTarget;
 
-use crate::{
-    initrd::RAMDISK_INCLUDE_DIR,
-    symbols::{create_symbol_file, strip_symbols},
-};
+use crate::{initrd::RAMDISK_INCLUDE_DIR, symbols::create_symbol_file};
 
 pub static ROOT_REPO_PATH: LazyLock<PathBuf> = LazyLock::new(|| {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -62,6 +59,7 @@ fn remove_dir_all_found<P: AsRef<Path>>(path: P) -> io::Result<()> {
 }
 const KERNEL_PATH: &'static str = "safa-core";
 const AKERNEL_PATH: &'static str = "safa-acore";
+const AMODS_PATH: &'static str = "safa-mods";
 /// A bunch of binary crates which built results are included in the ramdisk in `sys:/bin/`
 const USERSPACE_CRATES_PATH: &'static str = "safa-userspace";
 
@@ -316,6 +314,37 @@ impl<'a> Builder<'a> {
         kernel_build_path
     }
 
+    /// Builds the safa-acore mods to the iso root
+    fn package_mods(
+        &self,
+        boot_build_path: &Path,
+        build_function: impl FnOnce(&Path, ArchTarget) -> Vec<(PathBuf, String)>,
+        mods_subpath: &str,
+    ) {
+        fs::create_dir_all(boot_build_path).expect("failed to create boot build dir");
+
+        let mods_crate_path = self.root_repo_path.join(mods_subpath);
+        let mods_elves = build_function(&mods_crate_path, self.arch).into_iter();
+
+        let output_folder = boot_build_path.join("amodules");
+        fs::create_dir_all(&output_folder).expect("failed to create output build dir");
+
+        for (mod_elf_path, mod_name) in mods_elves {
+            let mut output_path = output_folder.join(mod_name);
+            output_path.add_extension("amod");
+
+            log_verbose!(
+                self,
+                "copying amod: {} => {}",
+                mod_elf_path.display(),
+                output_path.display()
+            );
+
+            fs::copy(mod_elf_path, &output_path)
+                .expect("failed to copy the module elf to iso build dir");
+        }
+    }
+
     const fn boot_efi_files(&self) -> &'static [&'static str] {
         match self.arch {
             ArchTarget::X86_64 => &["BOOTX64.EFI", "BOOTIA32.EFI"],
@@ -444,15 +473,18 @@ impl<'a> Builder<'a> {
         );
 
         create_symbol_file(&akernel_path, boot_build_path.join("akernel.sym"))?;
-        let old_size = std::fs::metadata(&akernel_path).map_or(0, |m| m.len());
-        strip_symbols(&akernel_path, &akernel_path)?;
-        let new_size = std::fs::metadata(akernel_path).map_or(0, |m| m.len());
 
-        log!("Stripped kernel from symbols: old size={old_size}b => new size={new_size}b");
+        self.package_mods(
+            &boot_build_path,
+            |p, a| cargo::build_amod(p, a, &["--release"]),
+            AMODS_PATH,
+        );
+
         // the ramdisk
         self.package_ramdisk(&boot_build_path)?;
         // the bootloader
         self.package_limine(&boot_build_path)?;
+
         Ok(self.package_final_iso())
     }
 }

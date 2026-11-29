@@ -13,6 +13,7 @@ use cargo_metadata::Message;
 pub enum RustcTarget {
     None,
     SafaOS,
+    AMod,
 }
 
 impl RustcTarget {
@@ -22,6 +23,9 @@ impl RustcTarget {
             (Self::SafaOS, ArchTarget::Arm64) => "aarch64-unknown-safaos",
             (Self::None, ArchTarget::X86_64) => "x86_64-unknown-none",
             (Self::None, ArchTarget::Arm64) => "aarch64-unknown-none-softfloat",
+            // TODO: these are relative target pathes and my not be such a good idea done this way..
+            (Self::AMod, ArchTarget::X86_64) => "target-x86_64.json",
+            (Self::AMod, ArchTarget::Arm64) => "target-aarch64.json",
         }
     }
 }
@@ -61,6 +65,80 @@ where
     let results = Message::parse_stream(reader);
     let results = results.filter_map(|s| s.ok());
     results
+}
+
+/// Builds a crate and returns the path to the full path of the dynlib(s) and the dynlib.
+///
+/// the build subcommand is not supplied you are expected to give it to args
+///
+/// panicks if the build fails
+///
+/// FIXME same as [`cargo_build_and_get_exe`] but with small changes.
+fn cargo_build_and_get_dynlib<'a, I>(
+    crate_path: &Path,
+    arch: ArchTarget,
+    target: RustcTarget,
+    args: I,
+) -> Vec<(PathBuf, String)>
+where
+    I: Iterator<Item = &'a str>,
+{
+    assert!(crate_path.is_absolute() && crate_path.exists());
+    let manifest_path = crate_path.join("Cargo.toml");
+    assert!(manifest_path.exists());
+
+    let cwd = std::env::current_dir().expect("failed to get current directory");
+    // because cargo doesn't have a stable -C flag
+    std::env::set_current_dir(crate_path).expect("failed to set current directory");
+
+    let results: Vec<Message> = cargo_raw(Some((arch, target)), args, &crate_path, true).collect();
+    let results = results.into_iter();
+
+    let results = results.filter(|message| match message {
+        Message::CompilerArtifact(_) => true,
+        Message::BuildFinished(_) => true,
+        _ => false,
+    });
+
+    macro_rules! only_if_artifact {
+        ($message: expr, $otherwise:expr) => {{
+            let Message::CompilerArtifact(r) = $message else {
+                return $otherwise;
+            };
+            r
+        }};
+        ($message: expr) => {
+            only_if_artifact!($message, true)
+        };
+    }
+
+    let results = results.filter(|r| only_if_artifact!(r).target.is_cdylib());
+    let mut results = results.filter(|r| only_if_artifact!(r).filenames.len() == 1);
+
+    let build_status = results
+        .next_back()
+        .expect("failed to get the build status from cargo diagnostics");
+
+    let Message::BuildFinished(build_status) = build_status else {
+        panic!("Unexpected: multiple executables in cargo diagnostics")
+    };
+    assert!(build_status.success, "Build Failed");
+
+    let compiler_artifacts = results.filter_map(|r| match r {
+        Message::CompilerArtifact(compiler_artifact) => Some((
+            compiler_artifact.target.name,
+            compiler_artifact.filenames[0].clone(),
+        )),
+        _ => None,
+    });
+
+    let compiler_artifacts: Vec<(PathBuf, String)> = compiler_artifacts
+        .map(|(name, path)| (path.into(), name))
+        .collect();
+
+    // return back to the previous directory
+    std::env::set_current_dir(cwd).expect("failed to set current directory");
+    compiler_artifacts
 }
 
 /// Builds a crate and returns the path to the full path of the executable and the executable name.
@@ -162,6 +240,23 @@ pub fn build_safaos(
 
     let results = cargo_build_and_get_exe(crate_path, arch, RustcTarget::SafaOS, args);
     log!("Successful, got {} executables", results.len());
+    results
+}
+
+/// Builds a kernel module crate for safa-acore
+/// panicls if the build fails
+/// returns the path to the executable and the name of the binary
+pub fn build_amod(
+    crate_path: &Path,
+    arch: ArchTarget,
+    args: &[&'static str],
+) -> Vec<(PathBuf, String)> {
+    log!("Compiling crate at {} (AMod)...", crate_path.display());
+    let args = args.iter();
+    let args = args.map(|s| *s);
+    let args = ["build"].into_iter().chain(args);
+    let results = cargo_build_and_get_dynlib(crate_path, arch, RustcTarget::AMod, args);
+    log!("Successful, got {} modules", results.len());
     results
 }
 
