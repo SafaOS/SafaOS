@@ -7,11 +7,11 @@ use crate::{
     oninit,
 };
 
+use libakernel::export;
 pub use libakernel::slab::*;
 
 /// The slab cache of slab caches.
-#[unsafe(no_mangle)]
-#[used]
+#[export]
 static ROOT_SLAB_CACHE: SlabCache = SlabCache::new(
     &"/SlabCache",
     Layout::new::<SlabCache>(),
@@ -23,8 +23,7 @@ static ROOT_SLAB_CACHE: SlabCache = SlabCache::new(
 /// The slab cache of indirect slabs metadata.
 ///
 /// TODO: Link this up with [`ROOT_SLAB_CACHE`]?
-#[unsafe(no_mangle)]
-#[used]
+#[export]
 static INDIRECT_SLAB_CACHE: SyncUnsafeCell<SlabCache> = SyncUnsafeCell::new(SlabCache::new(
     &"/SlabIndirect",
     Layout::new::<IndirectSlab>(),
@@ -41,12 +40,11 @@ unsafe impl Sync for TempMag {}
 /// The magazine cache is a cache of N magazine caches, where N is the number of CPUs.
 ///
 /// It isn't really correctly statically initialized.
-#[unsafe(no_mangle)]
-#[used]
+
+#[export]
 static PERCPU_MAGAZINE_CACHE: TempMag = TempMag(SyncUnsafeCell::new(None));
 
-#[unsafe(no_mangle)]
-#[used]
+#[export]
 static MAGAZINE_CACHE: SyncUnsafeCell<SlabCache> = SyncUnsafeCell::new(SlabCache::new(
     &"/MagazineCache",
     Layout::new::<Magazine>(),

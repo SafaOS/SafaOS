@@ -230,10 +230,9 @@ impl Display for CapturedCpuStatus {
 
         writeln!(
             f,
-            "rsp: {:?}, at {:?} <{}>",
+            "rsp: {:?}, at {}",
             self.rsp(),
-            self.rip(),
-            "UNNAMED"
+            crate::stacktrace::DisplayAddr(self.rip()),
         )?;
         writeln!(f, "rflags: {:#?}", self.rflags())?;
         Ok(())

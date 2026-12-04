@@ -81,8 +81,8 @@ pub fn cpu_count() -> usize {
     CpuInfo::cpus().map(|c| c.count().max(1)).unwrap_or(1)
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn bootloader_cpu_count() -> usize {
+#[libakernel::export]
+fn bootloader_cpu_count() -> usize {
     cpu_count()
 }
 
@@ -92,7 +92,7 @@ pub fn symbols_file() -> Option<&'static [u8]> {
 }
 
 oninit::define! {
-    #[unsafe(no_mangle)]
+    #[libakernel::export]
     pub unsafe static HHDM: VirtAddr = || hhdm();
 }
 

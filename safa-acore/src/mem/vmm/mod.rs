@@ -4,8 +4,6 @@ pub mod tests;
 pub mod tree;
 use core::{cell::SyncUnsafeCell, mem::MaybeUninit};
 
-use crate::ffi::{FFIResult, FFIStr};
-
 use crate::{
     logging,
     mem::vmm::tree::{VMA_SLAB, VMAEntry, VMAState, VMATree},
@@ -15,23 +13,23 @@ use crate::{
     sync::IntSpinLock,
 };
 
+use libakernel::export;
 use libakernel::pmm::phys_to_virt;
 pub use libakernel::vmm::*;
-#[unsafe(no_mangle)]
-extern "C" fn SafaM_vm_map_new(
-    name: FFIStr<'static>,
+#[export]
+fn SafaM_vm_map_new(
+    name: &'static str,
     location: Location,
     pages: usize,
     flags: VMMMFlags,
     mode: VMMAllocMode,
-) -> FFIResult<VirtAddr, VMMAllocError> {
-    with_root(|vmm| vmm.map_new(name.into_str(), location, pages * PAGE_SIZE, flags, mode)).into()
+) -> Result<VirtAddr, VMMAllocError> {
+    with_root(|vmm| vmm.map_new(name, location, pages * PAGE_SIZE, flags, mode))
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn SafaM_vm_unmap(addr: VirtAddr, n: usize) -> FFIResult<(), ()> {
-    with_root(|vmm| vmm.unmap_contiugous(addr, n))
-        .ok_or(())
-        .into()
+
+#[export]
+unsafe fn SafaM_vm_unmap(addr: VirtAddr, n: usize) -> Result<(), ()> {
+    with_root(|vmm| vmm.unmap_contiugous(addr, n)).ok_or(())
 }
 
 #[derive(Debug)]

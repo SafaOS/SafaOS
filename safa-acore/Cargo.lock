@@ -46,6 +46,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
+name = "bytemuck"
+version = "1.25.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
+
+[[package]]
 name = "byteorder"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -217,12 +223,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustc-demangle"
+version = "0.1.28"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb"
+
+[[package]]
 name = "safa-acore"
 version = "0.1.0"
 dependencies = [
  "acpi",
  "bitfield-struct",
  "bitflags",
+ "bytemuck",
  "const-str",
  "elf",
  "futures-util",
@@ -231,6 +244,7 @@ dependencies = [
  "libakernel",
  "limine",
  "noto-sans-mono-bitmap",
+ "rustc-demangle",
  "thiserror",
  "vte",
 ]

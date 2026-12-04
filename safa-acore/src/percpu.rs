@@ -7,10 +7,15 @@ use core::{
     sync::atomic::{AtomicBool, AtomicU16, Ordering},
 };
 
+use libakernel::oninit;
+
 use crate::{
     arch::ArchCpuID,
     bootloader,
-    mem::vmm::{self, Location, VMMMFlags},
+    mem::{
+        alloc::INI_ALLOC,
+        vmm::{self, Location, VMMMFlags},
+    },
     misc::VirtAddr,
 };
 
@@ -463,6 +468,13 @@ pub fn init_bsp_first() -> &'static CpuLocal {
     );
 
     cpu_local
+}
+
+oninit::define_routine! {
+    /// Initializes BSP's percpu.
+    pub unsafe fn INI_PERCPU = with INI_ALLOC || {
+        init_bsp_all();
+    };
 }
 /// Initialize the BSP's CPU-local storage, returning a reference to the base.
 pub fn init_bsp_all() -> &'static CpuLocal {

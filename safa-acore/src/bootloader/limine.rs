@@ -213,7 +213,7 @@ oninit::define_routine! {
     unsafe fn LOAD_MODULES = with MODULES_INI || {
         logging::info!("modules", "loading...");
         MODULES_REQUEST.response().map(|r| r.modules().iter().filter(|f| f.path().ends_with(".amod")).for_each(|m| {
-            if let Err(e) = crate::modules::module_load(m.data()) {
+            if let Err(e) = crate::modules::module_load(m.path().split('/').last().unwrap_or("UNKNOWN"), m.data()) {
                 logging::error!("modules", "failed to load: {}, {e:?}", m.path());
             } else {
                 logging::info!("modules", "loaded: {}", m.path());

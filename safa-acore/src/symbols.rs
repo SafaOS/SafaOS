@@ -39,6 +39,11 @@ impl<'a> SymFile<'a> {
         }
     }
 
+    /// Returns the amount of symbols
+    #[inline(always)]
+    pub const fn len(&self) -> usize {
+        self.count
+    }
     /// Verifies that all offsets and strings are correct within a .sym file.
     pub fn verify(&self) -> Result<(), (usize, usize, &'static str)> {
         for (i, off) in self.offsets.iter().enumerate() {

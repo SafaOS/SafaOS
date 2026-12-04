@@ -9,10 +9,12 @@ panic = "abort"
 
 [profile.release]
 overflow-checks = true
+lto = "thin"
 panic = "abort"
 
 [unstable]
 build-std = ["core", "alloc"]
+build-std-features = ["compiler-builtins-mem"]
 json-target-spec = true
 panic-abort-tests = true
 # We have to build std to ensure our compiler options are applied over there.

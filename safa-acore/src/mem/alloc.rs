@@ -1,7 +1,7 @@
 //! The general puropse kernel allocator, uses [`super::slab_allocator`] internally.
 use core::{alloc::Layout, ptr::NonNull};
 
-use crate::{ffi::FFIResult, mem::slab::SCacheFlags};
+use crate::mem::slab::SCacheFlags;
 
 use crate::{
     logging,
@@ -97,14 +97,14 @@ pub unsafe fn kfree(ptr: NonNull<u8>, layout: Layout) {
     caches()[idx].free(ptr)
 }
 
-#[unsafe(export_name = "kalloc")]
-extern "C" fn kalloc_impl(align: usize, size: usize) -> FFIResult<NonNull<u8>, KAllocError> {
+#[libakernel::export("kalloc")]
+fn kalloc_impl(align: usize, size: usize) -> Result<NonNull<u8>, KAllocError> {
     kalloc(Layout::from_size_align(size, align).map_err(|_| KAllocError::InvalidLayout)?)
         .map(|n| n.cast::<u8>())
-        .into()
 }
-#[unsafe(export_name = "kfree")]
-unsafe extern "C" fn kfree_impl(align: usize, size: usize, ptr: NonNull<u8>) {
+
+#[libakernel::export("kfree")]
+unsafe fn kfree_impl(align: usize, size: usize, ptr: NonNull<u8>) {
     unsafe {
         kfree(
             ptr,

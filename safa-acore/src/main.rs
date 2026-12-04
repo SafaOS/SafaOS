@@ -83,7 +83,6 @@ extern "C" fn kmain() -> ! {
     logging::info!("boot", "Phase 1 completed HHDM={:?}", &*HHDM);
     logging::init();
 
-    percpu::init_bsp_all();
     #[cfg(test)]
     crate::kernel_testmain();
 

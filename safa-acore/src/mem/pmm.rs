@@ -1,5 +1,3 @@
-use crate::ffi::FFIResult;
-
 use crate::symbols::KERNEL_SYMS;
 use crate::{
     bootloader::INI_BOOTLOADER_MEMORY, logging::serial::_REGISTER_LOGGER,
@@ -20,21 +18,21 @@ oninit::define_routine! {
     pub unsafe fn INI_PMM = with REGION_ALLOCATOR || {};
 }
 
+use libakernel::export;
 pub use libakernel::pmm::*;
 /// Allocates `count` contiugous frames with `align`-frames alignment.
-#[unsafe(no_mangle)]
-extern "C" fn SafaM_allocate_frames(align: usize, count: usize) -> FFIResult<Frame, PMMError> {
+#[export]
+fn SafaM_allocate_frames(align: usize, count: usize) -> Result<Frame, PMMError> {
     REGION_ALLOCATOR
         .lock_no_irq(|mut alloc| alloc.allocate_frames(align, count))
         .ok_or(PMMError::OutOfMemory)
-        .into()
 }
 
 /// Deallocates `count` contiugous frames starting at `base`.
 ///
 /// Safety: each frame starting at `base` to `base`+count must no longer be used and allocated using this allocator.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn SafaM_deallocate_frames(base: Frame, count: usize) -> FFIResult<(), PMMError> {
+#[export]
+unsafe fn SafaM_deallocate_frames(base: Frame, count: usize) -> Result<(), PMMError> {
     REGION_ALLOCATOR.lock_no_irq(|mut alloc| alloc.deallocate_frames(base, count));
-    FFIResult::Ok(())
+    Ok(())
 }

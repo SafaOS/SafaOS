@@ -84,7 +84,7 @@ pub fn create_symbol_file(
     })?;
 
     let mut nums = addresses.into_iter().collect::<Vec<_>>();
-    nums.sort_by_key(|(a, _)| *a);
+    nums.sort_unstable_by_key(|(a, _)| *a);
 
     output_file.write_all(&count.to_le_bytes())?;
 

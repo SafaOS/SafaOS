@@ -1,11 +1,12 @@
 use core::{alloc::Layout, cell::UnsafeCell, pin::Pin, ptr::NonNull};
 
-use crate::{ffi::FFIResult, future::SendDynFut};
+use crate::future::SendDynFut;
 use alloc::{
     alloc::{AllocError, Global},
     sync::Arc,
 };
 use futures_util::task::{ArcWake, WakerRef};
+use libakernel::export;
 
 use crate::{
     mem::local_arena::{self, LocalArena},
@@ -43,18 +44,18 @@ impl ArcWake for Task {
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn SafaRT_task_spawn(fut: SendDynFut<'static, ()>) -> FFIResult<(), TaskSpawnError> {
+#[export]
+fn SafaRT_task_spawn(fut: SendDynFut<'static, ()>) -> Result<(), TaskSpawnError> {
     scheduler::new_task(Arc::try_new(Task {
         future: UnsafeCell::new(SendDynFut::into_pin(fut)),
         ke_stack: KeStackArena::try_new_in(Global)?,
     })?);
 
-    FFIResult::Ok(())
+    Ok(())
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn SafaRT_curr_stack_ptr() -> NonNull<()> {
+#[export]
+fn SafaRT_curr_stack_ptr() -> NonNull<()> {
     // Safety: Reference isn't sent to another thread.
     unsafe {
         current_task_ref()
@@ -65,8 +66,8 @@ extern "C" fn SafaRT_curr_stack_ptr() -> NonNull<()> {
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn SafaRT_stack_alloc(
+#[export]
+fn SafaRT_stack_alloc(
     ptr_to_stack: NonNull<()>,
     size: usize,
     align: usize,
@@ -95,13 +96,8 @@ extern "C" fn SafaRT_stack_alloc(
     }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn SafaRT_stack_free(
-    ptr_to_stack: NonNull<()>,
-    data_ptr: NonNull<u8>,
-    size: usize,
-    align: usize,
-) {
+#[export]
+fn SafaRT_stack_free(ptr_to_stack: NonNull<()>, data_ptr: NonNull<u8>, size: usize, align: usize) {
     let layout = Layout::from_size_align(size, align).expect("SafaRT_stack_free: invalid layout");
     let arena_ptr = unsafe {
         current_task_ref()

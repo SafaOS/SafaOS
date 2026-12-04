@@ -1,14 +1,18 @@
-use core::{ffi::CStr, ptr::NonNull};
+use core::{
+    alloc::{Allocator, Layout},
+    ptr::NonNull,
+};
 
+use alloc::alloc::AllocError;
 use elf::abi::{
-    DT_REL, DT_RELA, R_AARCH64_ABS64, R_AARCH64_GLOB_DAT, R_AARCH64_RELATIVE, R_X86_64_64,
+    self, DT_REL, DT_RELA, R_AARCH64_ABS64, R_AARCH64_GLOB_DAT, R_AARCH64_RELATIVE, R_X86_64_64,
     R_X86_64_GLOB_DAT, R_X86_64_RELATIVE, STB_WEAK,
 };
 use libakernel::{
     ffi::{ExportedSym, FFIResult},
     io::IOError,
     misc::{PAGE_SIZE, VirtAddr},
-    vmm::{Location, VMMAllocError, VMMAllocMode, VMMMFlags},
+    vmm::{Location, VMMAlloc, VMMAllocError, VMMAllocMode, VMMMFlags},
 };
 use thiserror::Error;
 
@@ -16,6 +20,7 @@ use crate::{
     logging,
     mem::vmm::{VirtualMemoryManager, copy_to_page_table},
     paging::PageTable,
+    symbols::{KERNEL_SYMS, SymFile},
 };
 
 pub type ElfFile<'a> = elf::ElfBytes<'a, elf::endian::LittleEndian>;
@@ -33,6 +38,11 @@ pub enum ElfError<'a> {
 pub struct ElfModule {
     // TODO: HashMap these?
     exported_symbols: Option<NonNull<[ExportedSym]>>,
+    /// Debug symbol table
+    symtable: Option<SymFile<'static>>,
+    #[allow(unused)]
+    // FIXME: use when deallocation modules
+    sym_mem: Option<NonNull<[u8]>>,
     entry_point: Option<unsafe extern "C" fn() -> FFIResult<(), IOError>>,
     map_base: VirtAddr,
     map_size: usize,
@@ -65,6 +75,18 @@ impl ElfModule {
         }
     }
 
+    pub const fn base(&self) -> VirtAddr {
+        self.map_base
+    }
+    pub const fn end(&self) -> VirtAddr {
+        self.map_base + self.map_size
+    }
+    #[inline(always)]
+    /// Returns debug symbol table associated with that module if any
+    pub const fn symtab<'s>(&'s self) -> Option<SymFile<'s>> {
+        self.symtable
+    }
+
     /// Returns an elf module representing the kernel
     pub fn kernel() -> Self {
         unsafe extern "C" {
@@ -84,6 +106,8 @@ impl ElfModule {
         let module = Self {
             exported_symbols: Some(slice),
             entry_point: None,
+            sym_mem: None,
+            symtable: *KERNEL_SYMS,
             map_base: VirtAddr::new(usize::MAX / 2),
             map_size: usize::MAX / 2,
         };
@@ -124,22 +148,26 @@ unsafe impl Sync for ElfModule {}
 pub fn module_load<'d>(
     mm: &VirtualMemoryManager,
     data: &'d [u8],
-    lookup_symbol: impl FnMut(&str) -> Option<VirtAddr>,
+    mut lookup_symbol: impl FnMut(&str) -> Option<VirtAddr>,
 ) -> Result<ElfModule, ElfError<'d>> {
     let elf = ElfFile::minimal_parse(data)?;
     let (map_base, map_size) = module_map(mm, &elf, data)?;
     // Safety: We mapped from addr to addr+size above and we own it.
-    unsafe { do_relocations(mm, map_base, map_size, &elf, lookup_symbol)? };
+    unsafe { do_relocations(map_base, map_size, &elf, &mut lookup_symbol)? };
 
-    let syms = find_syms(&elf, map_base, map_size)?;
+    let exported_syms = find_syms(&elf, map_base, map_size)?;
     let entry_point = elf.ehdr.e_entry;
     let entry_point = (entry_point != 0).then(|| unsafe {
         core::mem::transmute::<_, unsafe extern "C" fn() -> FFIResult<(), IOError>>(
             VirtAddr::from(entry_point as usize) + map_base,
         )
     });
+
+    let debug_syms = generate_sym_table(&elf, data, map_base, lookup_symbol)?;
     let module = ElfModule {
-        exported_symbols: syms,
+        exported_symbols: exported_syms,
+        sym_mem: debug_syms.map(|s| s.0),
+        symtable: debug_syms.map(|s| s.1),
         entry_point,
         map_base,
         map_size,
@@ -149,6 +177,90 @@ pub fn module_load<'d>(
     Ok(module)
 }
 
+fn generate_sym_table(
+    elf: &ElfFile,
+    data: &[u8],
+    map_base: VirtAddr,
+    mut lookup_symbol: impl FnMut(&str) -> Option<VirtAddr>,
+) -> Result<Option<(NonNull<[u8]>, SymFile<'static>)>, ElfError<'static>> {
+    let shdrs = match elf.section_headers() {
+        Some(shdrs) => shdrs,
+        None => {
+            return Ok(None);
+        }
+    };
+
+    // Get the symtab header for the symtab. The GABI states there can be zero or one per ELF file.
+    let symtab_shdr = match shdrs.iter().find(|shdr| shdr.sh_type == abi::SHT_SYMTAB) {
+        Some(shdr) => shdr,
+        None => {
+            return Ok(None);
+        }
+    };
+
+    let strtab_shdr = shdrs.get(symtab_shdr.sh_link as usize)?;
+    // TODO Fairly unnefficent.
+    let Some((symtab, strtab)) = elf.symbol_table()? else {
+        return Ok(None);
+    };
+
+    let size = 8 + (8 * symtab.len() * 2) + strtab_shdr.sh_size as usize;
+
+    let mut mem = VMMAlloc::new(&".sym")
+        .allocate(Layout::new::<u8>().repeat_packed(size).unwrap())
+        .map_err(|AllocError| VMMAllocError::OutOfMemory)?;
+    // Safety: No one else owns the memory right now.
+    let mem_slice = unsafe { mem.as_mut() };
+    let (size, reset) = mem_slice.split_at_mut(8);
+    let size = bytemuck::cast_mut::<_, u64>(size.as_mut_array::<8>().unwrap());
+
+    *size = symtab.len() as u64;
+    let (addresses, rest): (&mut [u8], &mut [u8]) = reset.split_at_mut(8 * symtab.len());
+    let addresses = bytemuck::cast_slice_mut::<_, u64>(addresses);
+
+    let (offsets, strings) = rest.split_at_mut(8 * symtab.len());
+    let offsets = bytemuck::cast_slice_mut::<_, u64>(offsets);
+
+    strings[..strtab_shdr.sh_size as usize].copy_from_slice(
+        &data[strtab_shdr.sh_offset as usize
+            ..(strtab_shdr.sh_offset + strtab_shdr.sh_size) as usize],
+    );
+
+    for (i, sym) in symtab
+        .iter()
+        .filter(|s| ![abi::STT_NOTYPE].contains(&s.st_symtype()))
+        .enumerate()
+    {
+        let value = if sym.is_undefined() {
+            lookup_symbol(strtab.get(sym.st_name as usize)?)
+                .unwrap_or(VirtAddr::null())
+                .raw() as u64
+        } else {
+            sym.st_value + map_base.raw() as u64
+        };
+        addresses[i] = value;
+        offsets[i] = sym.st_name as u64;
+    }
+
+    'sort: loop {
+        for i in 0..addresses.len() {
+            if addresses
+                .get(i + 1)
+                .is_some_and(|next| addresses[i] > *next)
+            {
+                addresses.swap(i + 1, i);
+                offsets.swap(i + 1, i);
+                continue 'sort;
+            }
+        }
+        break;
+    }
+
+    let symfile = unsafe { SymFile::parse(mem.as_ref()).expect("Failed to construct symfile") };
+    assert_eq!(symfile.len(), symtab.len(), "Not equal symbols");
+
+    Ok(Some((mem, symfile)))
+}
 fn find_syms(
     elf: &ElfFile,
     map_base: VirtAddr,
@@ -316,7 +428,6 @@ pub fn module_map(
 ///
 /// Safety: We must own all memory from `base` to `base+end`, this is where relocations would be written to.
 unsafe fn do_relocations<'f>(
-    mm: &VirtualMemoryManager,
     base: VirtAddr,
     size: usize,
     elf: &ElfFile<'f>,
