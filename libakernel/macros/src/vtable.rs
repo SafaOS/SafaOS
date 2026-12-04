@@ -2,8 +2,8 @@
 use proc_macro2::{TokenStream as TokenStream2, TokenTree};
 use quote::{ToTokens, format_ident, quote};
 use syn::{
-    Error, FnArg, GenericParam, Generics, ItemTrait, Lifetime, ReceiverKind, ReturnType, TraitItem,
-    Type, spanned::Spanned,
+    Error, FnArg, GenericParam, Generics, ItemTrait, ReceiverKind, ReturnType, TraitItem, Type,
+    spanned::Spanned,
 };
 
 enum ArgKind {
@@ -40,12 +40,7 @@ impl Method {
     }
 }
 
-fn lt_or_elided(lt: &Option<Lifetime>) -> TokenStream2 {
-    match lt {
-        Some(l) => quote!(#l),
-        None => quote!('_),
-    }
-}
+use crate::misc::lt_or_elided;
 
 /// Whether the signature has an `async` qualifier. Looks at the tokens in front of
 /// `fn` so it doesn't depend on where syn stores the fn qualifiers.

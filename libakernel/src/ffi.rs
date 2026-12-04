@@ -245,6 +245,13 @@ impl<'a> From<&'a str> for FFIStr<'a> {
     }
 }
 
+impl<'a> From<FFIStr<'a>> for &'a str {
+    #[inline(always)]
+    fn from(value: FFIStr<'a>) -> Self {
+        value.into_str()
+    }
+}
+
 impl<'a, T> From<&'a mut [T]> for FFISlice<'a, T> {
     #[inline(always)]
     fn from(value: &'a mut [T]) -> Self {
@@ -256,6 +263,20 @@ impl<'a, T> From<&'a mut [T]> for FFISliceMut<'a, T> {
     #[inline(always)]
     fn from(value: &'a mut [T]) -> Self {
         Self::from_slice_mut(value)
+    }
+}
+
+impl<'a, T> From<FFISliceMut<'a, T>> for &'a mut [T] {
+    #[inline(always)]
+    fn from(value: FFISliceMut<'a, T>) -> Self {
+        value.into_slice_mut()
+    }
+}
+
+impl<'a, T> From<FFISlice<'a, T>> for &'a [T] {
+    #[inline(always)]
+    fn from(value: FFISlice<'a, T>) -> Self {
+        value.into_slice()
     }
 }
 
@@ -292,17 +313,27 @@ impl<O, E> FFIResult<O, E> {
     }
 }
 
-impl<O, E> From<Result<O, E>> for FFIResult<O, E> {
+impl<O, E, RO, RE> From<Result<RO, RE>> for FFIResult<O, E>
+where
+    O: From<RO>,
+    E: From<RE>,
+{
     #[inline(always)]
-    fn from(value: Result<O, E>) -> Self {
-        Self::from_result(value)
+    fn from(value: Result<RO, RE>) -> Self {
+        Self::from_result(value.map(|ro| ro.into()).map_err(|re| re.into()))
     }
 }
 
-impl<O, E> From<FFIResult<O, E>> for Result<O, E> {
+impl<O, E, RO, RE> From<FFIResult<O, E>> for Result<RO, RE>
+where
+    RO: From<O>,
+    RE: From<E>,
+{
     #[inline(always)]
     fn from(value: FFIResult<O, E>) -> Self {
         FFIResult::into_result(value)
+            .map(|o| o.into())
+            .map_err(|e| e.into())
     }
 }
 

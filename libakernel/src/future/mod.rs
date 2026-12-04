@@ -11,13 +11,24 @@ use alloc::{
     boxed::Box,
 };
 
+use crate::ffi::FFIResult;
+
+#[inline(always)]
+/// Maps a future output to another given a map function
+pub async fn map_fut<E, O, F>(fut: F, map: impl FnOnce(O) -> E) -> E
+where
+    F: Future<Output = O>,
+{
+    map(fut.await)
+}
+
 unsafe extern "C" {
     fn SafaRT_curr_stack_ptr() -> NonNull<()>;
     fn SafaRT_stack_alloc(
         ptr_to_stack: NonNull<()>,
         size: usize,
         align: usize,
-    ) -> Result<NonNull<u8>, ()>;
+    ) -> FFIResult<NonNull<u8>, ()>;
     fn SafaRT_stack_free(
         ptr_to_stack: NonNull<()>,
         data_ptr: NonNull<u8>,
@@ -52,6 +63,7 @@ unsafe impl Allocator for KeStackAlloc {
     fn allocate(&self, layout: core::alloc::Layout) -> Result<NonNull<[u8]>, AllocError> {
         unsafe {
             SafaRT_stack_alloc(self.stack_ptr, layout.size(), layout.align())
+                .into_result()
                 .map(|p| NonNull::slice_from_raw_parts(p, layout.size()))
                 .map_err(|()| AllocError)
         }
@@ -92,7 +104,7 @@ pin_project_lite::pin_project! {
 
 // Ensures layout didn't change
 // FIXME: make our own FFI safe future, this isn't even actually FFI safe...
-const _: () = assert!(size_of::<DynFut<()>>() == 40);
+const _: () = assert!(size_of::<DynFut<()>>() == 32);
 
 impl<'a, T> DynFut<'a, T> {
     /// Constructs a new dynamic future.
@@ -102,7 +114,7 @@ impl<'a, T> DynFut<'a, T> {
     where
         F: Future<Output = T> + Send + 'a,
     {
-        Self::try_new(fut).expect("Failed to allocate for a future (stack overflow)")
+        Self::try_new(fut).expect("failed to allocate for a future (stack overflow)")
     }
 
     #[inline]
@@ -190,27 +202,46 @@ impl<'a, T> core::ops::DerefMut for SendDynFut<'a, T> {
 }
 
 #[repr(C)]
-/// Modified FFI friendly version of the stackfuture crate.
-pub struct StackFuture<'a, T, const STACK_SIZE: usize> {
-    /// An array of bytes that is used to store the wrapped future.
-    data: [MaybeUninit<u8>; STACK_SIZE],
-    // TODO: save 1 pointer size by saving `poll_fn` and `drop_fn`.
+struct FutVtable<'a, T, const STACK_SIZE: usize> {
     /// Since the type of `StackFuture` does not know the underlying future that it is wrapping,
     /// we keep a manual vtable that serves pointers to Poll::poll and Drop::drop. These are
     /// generated and filled in by `StackFuture::from`.
     ///
     /// This field stores a pointer to the poll function wrapper.
-    poll_fn: extern "C" fn(this: Pin<&mut Self>, cx: &mut FFIContext<'_>) -> FFIPoll<T>,
+    poll_fn: extern "C" fn(
+        this: Pin<&mut StackFuture<'a, T, STACK_SIZE>>,
+        cx: &mut FFIContext<'_>,
+    ) -> FFIPoll<T>,
     /// Stores a pointer to the drop function wrapper
     ///
     /// See the documentation on `poll_fn` for more details.
-    drop_fn: extern "C" fn(this: &mut Self),
-    /// StackFuture can be used similarly to a `dyn Future`. We keep a PhantomData
-    /// here so the type system knows this.
+    drop_fn: extern "C" fn(this: &mut StackFuture<'a, T, STACK_SIZE>),
+    // TODO: use these both later when we need to do more advanced stuff with futures.
+    #[allow(unused)]
+    inlined: bool,
+}
+
+#[repr(C)]
+/// Modified FFI friendly version of the stackfuture crate.
+pub struct StackFuture<'a, T, const STACK_SIZE: usize> {
+    /// An array of bytes that is used to store the wrapped future.
+    data: [MaybeUninit<u8>; STACK_SIZE],
+    vtable: &'a FutVtable<'a, T, STACK_SIZE>,
     _phantom: PhantomData<dyn Future<Output = T> + Send + 'a>,
 }
 
 impl<'a, T, const STACK_SIZE: usize> StackFuture<'a, T, STACK_SIZE> {
+    const fn vtable<F>() -> FutVtable<'a, T, STACK_SIZE>
+    where
+        F: Future<Output = T> + Send + 'a,
+    {
+        FutVtable {
+            inlined: Self::has_space_for::<F>(),
+            poll_fn: Self::poll_inner::<F>,
+            drop_fn: Self::drop_inner::<F>,
+        }
+    }
+
     pub fn from<F>(future: F) -> Self
     where
         F: Future<Output = T> + Send + 'a,
@@ -242,8 +273,7 @@ impl<'a, T, const STACK_SIZE: usize> StackFuture<'a, T, STACK_SIZE> {
         if Self::has_space_for_val(&future) && Self::has_alignment_for_val(&future) {
             let mut result = StackFuture {
                 data: [MaybeUninit::uninit(); STACK_SIZE],
-                poll_fn: Self::poll_inner::<F>,
-                drop_fn: Self::drop_inner::<F>,
+                vtable: const { &Self::vtable::<F>() },
                 _phantom: PhantomData,
             };
 
@@ -345,7 +375,7 @@ impl<'a, T, const STACK_SIZE: usize> Future for StackFuture<'a, T, { STACK_SIZE 
         // while unpinned we are okay.
         unsafe {
             let this = self.get_unchecked_mut();
-            match (this.poll_fn)(Pin::new_unchecked(this), &mut FFIContext::from_std(cx)) {
+            match (this.vtable.poll_fn)(Pin::new_unchecked(this), &mut FFIContext::from_std(cx)) {
                 FFIPoll::Pending => Poll::Pending,
                 FFIPoll::Ready(r) => Poll::Ready(r),
             }
@@ -355,7 +385,7 @@ impl<'a, T, const STACK_SIZE: usize> Future for StackFuture<'a, T, { STACK_SIZE 
 
 impl<'a, T, const STACK_SIZE: usize> Drop for StackFuture<'a, T, { STACK_SIZE }> {
     fn drop(&mut self) {
-        (self.drop_fn)(self);
+        (self.vtable.drop_fn)(self);
     }
 }
 

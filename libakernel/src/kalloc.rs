@@ -4,9 +4,8 @@
 use core::{alloc::Layout, ptr::NonNull};
 
 use alloc::alloc::{AllocError, Allocator, GlobalAllocator, StaticAllocator};
+use macros::import;
 use thiserror::Error;
-
-use crate::ffi::FFIResult;
 
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -31,10 +30,11 @@ impl From<KAllocError> for AllocError {
     }
 }
 
-unsafe extern "C" {
-    fn kalloc(align: usize, size: usize) -> FFIResult<NonNull<u8>, KAllocError>;
-    unsafe fn kfree(align: usize, size: usize, ptr: NonNull<u8>);
-}
+use crate as libakernel;
+#[import]
+fn kalloc(align: usize, size: usize) -> Result<NonNull<u8>, KAllocError>;
+#[import]
+unsafe fn kfree(align: usize, size: usize, ptr: NonNull<u8>);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// The general puropse kernel allocator, uses [`super::slab`] internally.
@@ -43,12 +43,9 @@ pub struct KAlloc;
 unsafe impl StaticAllocator for KAlloc {}
 unsafe impl Allocator for KAlloc {
     fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, core::alloc::AllocError> {
-        unsafe {
-            kalloc(layout.align(), layout.size())
-                .into_result()
-                .map(|n| NonNull::slice_from_raw_parts(n, layout.size()))
-                .map_err(|e| e.into())
-        }
+        kalloc(layout.align(), layout.size())
+            .map(|n| NonNull::slice_from_raw_parts(n, layout.size()))
+            .map_err(|e| e.into())
     }
 
     unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
