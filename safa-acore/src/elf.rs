@@ -322,7 +322,10 @@ fn segments_allocate<'c>(
         });
 
         // Non-overlapping base from prev.
-        let addr = prev_end.max(curr.p_vaddr);
+        let addr = prev_end.max(crate::misc::to_previous_multiple_of(
+            curr.p_vaddr,
+            PAGE_SIZE as u64,
+        ));
         let end_addr = (curr.p_vaddr + curr.p_memsz).next_multiple_of(PAGE_SIZE as u64);
         let size = end_addr.saturating_sub(addr);
 

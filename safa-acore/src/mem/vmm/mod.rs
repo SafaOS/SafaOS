@@ -212,11 +212,11 @@ impl VirtualMemoryManager {
     ) -> bool {
         assert!(
             size.is_multiple_of(PAGE_SIZE),
-            "Invalid size passed to set page flags"
+            "Invalid size passed to set page flags: {size}"
         );
         assert!(
             start_addr.is_multiple_of(PAGE_SIZE),
-            "Invalid start address passed to set page flags"
+            "Invalid start address passed to set page flags: {start_addr:?}"
         );
 
         let mut inner = self.inner.lock();
