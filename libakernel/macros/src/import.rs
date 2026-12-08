@@ -17,7 +17,7 @@ pub fn expand_fn(export_name: Option<String>, func: ForeignItemFn) -> TokenStrea
     let export_name = export_name.unwrap_or_else(|| name.to_string());
 
     let ffi_name = format_ident!("ffi_{name}");
-    let export_ident = format_ident!("{export_name}");
+    let export_ident = format_ident!("exported_{name}");
 
     let ffi_sig = match crate::misc::sig_to_ffi_sig(&func.sig) {
         Ok(o) => o,
@@ -51,6 +51,7 @@ pub fn expand_fn(export_name: Option<String>, func: ForeignItemFn) -> TokenStrea
 
             unsafe extern "C" {
                 #(#attrs)*
+                #[link_name = #export_name]
                 #safety fn #export_ident #(#generics2)* (#ffi_input) -> #ffi_output #(#where_clause2)*;
             }
 

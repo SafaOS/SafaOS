@@ -1,10 +1,12 @@
+use core::alloc::AllocError;
 use core::{mem::ManuallyDrop, ptr::NonNull};
 
 use alloc::sync::Arc;
 use thiserror::Error;
 
 use crate::ffi::*;
-use crate::future::DynFut;
+use crate::future::DynResult;
+use crate::path::Path;
 use macros::vtable;
 
 /// Describes all interfaces that can be read from.
@@ -64,6 +66,17 @@ pub enum IOError {
     OutOfMemory,
     #[error("Operation not Implemented")]
     NotImplemented,
+    #[error("Unknown Label or Drive")]
+    UnknownLabel,
+    #[error("Resource Already Used")]
+    AlreadyUsed,
+}
+
+impl From<AllocError> for IOError {
+    fn from(value: AllocError) -> Self {
+        let AllocError = value;
+        Self::OutOfMemory
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,24 +87,30 @@ pub enum SeekWhence {
     Current(u64),
 }
 
-type FResult<T> = FFIResult<T, IOError>;
+pub type IOResult<'a, T> = DynResult<'a, T, IOError>;
 
-fn ready<'a, T: Send + 'a>(v: T) -> DynFut<'a, T> {
-    DynFut::new(core::future::ready(v))
-}
-
-fn not_implemented<'a, T: Send + 'a>() -> DynFut<'a, FResult<T>> {
-    ready(FResult::Err(IOError::NotImplemented))
+fn not_implemented<'a, T: Send + 'a>() -> IOResult<'a, T> {
+    IOResult::err(IOError::NotImplemented)
 }
 
 #[vtable]
 /// A handle to an open IO interface.
 pub trait IOHandler: Send + Sync {
-    fn size<'a>(&'a self) -> DynFut<'a, FResult<usize>> {
+    /// Opens a given `subpath` from the given I/O Handle returning another I/O Handle that represents that resource.
+    ///
+    /// Opening the root subpath `/` is supposed to create a new filesystem instance in case of a filesystem handle.
+    fn open<'a>(&'a self, subpath: Path<'a>) -> IOResult<'a, IOHandle> {
+        _ = subpath;
         not_implemented()
     }
 
-    fn read<'a>(&'a self, _offset: SeekWhence, _buf: &'a mut [u8]) -> DynFut<'a, FResult<usize>> {
+    fn size<'a>(&'a self) -> IOResult<'a, usize> {
+        not_implemented()
+    }
+
+    fn read<'a>(&'a self, offset: SeekWhence, buf: &'a mut [u8]) -> IOResult<'a, usize> {
+        _ = offset;
+        _ = buf;
         not_implemented()
     }
 }
@@ -126,12 +145,17 @@ impl Clone for IOHandle {
 }
 
 impl IOHandler for IOHandle {
-    fn size<'a>(&'a self) -> DynFut<'a, FResult<usize>> {
+    fn open<'a>(&'a self, subpath: Path<'a>) -> IOResult<'a, IOHandle> {
+        let f = self.vtable.open;
+        unsafe { (f)(self.this(), subpath) }
+    }
+
+    fn size<'a>(&'a self) -> IOResult<'a, usize> {
         let f = self.vtable.size;
         unsafe { (f)(self.this()) }
     }
 
-    fn read<'a>(&'a self, offset: SeekWhence, buf: &'a mut [u8]) -> DynFut<'a, FResult<usize>> {
+    fn read<'a>(&'a self, offset: SeekWhence, buf: &'a mut [u8]) -> IOResult<'a, usize> {
         let f = self.vtable.read;
 
         unsafe { (f)(self.this(), offset, FFISliceMut::from(buf)) }

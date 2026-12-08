@@ -20,6 +20,7 @@ pub mod modules;
 pub mod oninit;
 pub mod paging;
 pub mod panic;
+pub mod path;
 pub mod percpu;
 pub mod pmm;
 pub mod rt;

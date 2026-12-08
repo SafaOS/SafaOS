@@ -11,16 +11,9 @@ use alloc::{
     boxed::Box,
 };
 
+mod misc;
 use crate::ffi::FFIResult;
-
-#[inline(always)]
-/// Maps a future output to another given a map function
-pub async fn map_fut<E, O, F>(fut: F, map: impl FnOnce(O) -> E) -> E
-where
-    F: Future<Output = O>,
-{
-    map(fut.await)
-}
+pub use misc::*;
 
 unsafe extern "C" {
     fn SafaRT_curr_stack_ptr() -> NonNull<()>;
