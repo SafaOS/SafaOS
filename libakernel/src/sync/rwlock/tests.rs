@@ -268,3 +268,32 @@ fn early_writer_drop() {
         assert_eq!(c3.count(), 1, "Readers should wake-up");
     });
 }
+
+#[test]
+fn early_writer_drop2() {
+    model(|| {
+        let (c1, waker1) = counting();
+
+        let lock = Arc::new(RwLock::new(2));
+
+        let read_guard = block_on(lock.read());
+
+        let mut pending_write = Box::pin(lock.write());
+        assert!(poll_with(pending_write.as_mut(), &waker1).is_pending());
+
+        drop(read_guard);
+        assert_eq!(c1.count(), 1, "Writer should wake-up");
+
+        let lock = lock.clone();
+        let t = thread::spawn(move || {
+            let other_read = pin!(lock.read());
+            let other_read2 = pin!(lock.read());
+            let read1 = block_on(other_read);
+            let read2 = block_on(other_read2);
+            assert_eq!(*read1, *read2);
+        });
+
+        drop(pending_write);
+        t.join().unwrap()
+    });
+}
