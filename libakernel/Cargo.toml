@@ -8,12 +8,19 @@ default = []
 custom_panic_handler = []
 kerneldep = ["custom_panic_handler"]
 
+checkpoint = ["loom/checkpoint"]
+
 [dependencies]
 bitflags = "2.13.2"
-heapless = { version = "0.9.3", default-features = false, features = [] }
 macros = { path = "macros" }
 pin-project-lite = "0.2.17"
 thiserror = { version = "2.0.21", default-features = false }
+
+[target."cfg(loom)".dependencies]
+loom = { version = "0.7", features = ["futures"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "allow", check-cfg = ["cfg(loom)"] }
 
 [workspace]
 members = ["macros"]
