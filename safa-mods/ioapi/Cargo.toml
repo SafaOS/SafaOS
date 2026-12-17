@@ -1,0 +1,8 @@
+[package]
+name = "ioapi"
+version = "0.1.0"
+edition = "2024"
+description = "The core SafaOS I/O module API"
+
+[dependencies]
+libakernel = { path = "../../libakernel" }

@@ -1003,3 +1003,61 @@ pub unsafe fn init() {
         });
     }
 }
+
+#[macro_export]
+/// Defines a slab allocator type usage:
+/// quick_slab!("NAME", TypeName, { Layout::new::<T>() }, INI_NAME)
+macro_rules! __quick_slab {
+    ($name:literal, $vis:vis $ty:ident, $layout:expr, $on_init_name:ident) => {
+        ::libakernel::oninit::define! {
+            pub(super) unsafe static $on_init_name: ::libakernel::slab::SlabCacheRef = || {
+                ::libakernel::slab::slab_cache_create(
+                        &$name,
+                        $layout,
+                        None,
+                        None,
+                        ::libakernel::slab::SCacheFlags::empty(),
+                    )
+                    .expect("Failed to create Slab Cache for VMAs")
+            };
+        }
+
+        #[derive(Debug, Clone, Copy)]
+        $vis struct $ty;
+        impl $ty {
+            fn __slab() -> &'static ::libakernel::slab::SlabCacheRef {
+                mod __priv {
+                    use super::*;
+                    use core::alloc::{AllocError, Allocator, AllocatorClone, Layout};
+                    use core::ptr::NonNull;
+                    unsafe impl Allocator for $ty {
+                        fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
+                            _ = layout;
+                            Self::__slab().allocate().map_err(|_| AllocError)
+                        }
+
+                        unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
+                            let expected: Layout = $layout;
+                            assert!(
+                                layout.size() <= expected.size(),
+                                "Layout: {layout:?} is too big for: {expected:?}",
+                            );
+
+                            assert!(
+                                layout.align() <= expected.align(),
+                                "Layout: {layout:?} alignment doesn't match: {expected:?}",
+                            );
+                            Self::__slab().free(ptr);
+                        }
+                    }
+
+                    unsafe impl AllocatorClone for $ty {}
+                }
+
+                &*$on_init_name
+            }
+        }
+    };
+}
+
+pub use __quick_slab as quick_slab;

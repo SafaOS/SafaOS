@@ -30,12 +30,12 @@ where
     /// Returns an Ok completed value
     #[inline(always)]
     pub fn ok(o: O) -> Self {
-        Self::new(core::future::ready(Ok(o)))
+        Self::new(async move { Ok(o) })
     }
     #[inline(always)]
     /// Returns an Err completed value
     pub fn err(e: E) -> Self {
-        Self::new(core::future::ready(Err(e)))
+        Self::new(async move { Err(e) })
     }
 }
 

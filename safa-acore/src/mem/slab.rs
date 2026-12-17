@@ -67,6 +67,7 @@ oninit::define_routine! {
 }
 
 #[macro_export]
+// TODO: we cannot use libakernel::slab::quick_slab because of the need to run the INI_SLAB
 macro_rules! __quick_slab {
     ($name:literal, $ty:ident, $layout:expr, $on_init_name:ident) => {
         use crate::mem::slab::INI_SLAB;

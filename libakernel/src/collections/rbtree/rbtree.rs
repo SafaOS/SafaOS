@@ -7,6 +7,7 @@ use alloc::alloc::Allocator;
 use alloc::alloc::Global;
 
 use crate::collections::QueryFor;
+use crate::collections::RawQueryFor;
 
 use super::raw;
 
@@ -16,9 +17,12 @@ pub(super) struct KeyValue<K, V> {
     pub(super) value: V,
 }
 
-impl<Q: QueryFor<K>, K, V> QueryFor<KeyValue<K, V>> for Q {
-    fn compare(&self, key: &KeyValue<K, V>) -> Ordering {
-        self.compare(&key.key)
+impl<K, Q: ?Sized, V> RawQueryFor<Q> for KeyValue<K, V>
+where
+    K: QueryFor<Q>,
+{
+    fn compare(&self, query: &Q) -> Ordering {
+        self.key.compare(query)
     }
 }
 
@@ -62,6 +66,26 @@ impl<'a, K, V, A: Allocator> RBTreeEntry<'a, K, V, A> {
     /// returns the old value, if any.
     fn try_replace(self, value: V) -> Result<Option<V>, AllocError> {
         self.replace_or_alloc(value, |_, _, old| old)
+    }
+
+    fn insert_vacant(self, value: V) -> Result<(), InsertVacantError<'a, V>> {
+        match self {
+            Self::Vacant {
+                tree,
+                key,
+                parent,
+                direction,
+            } => unsafe {
+                let new_node = tree
+                    .alloc_node(key, value)
+                    .map_err(|a| InsertVacantError::AllocError(a))?;
+                tree.raw.insert_at_node(new_node, parent, direction);
+                Ok(())
+            },
+            Self::Occupied { node } => Err(InsertVacantError::Entry(unsafe {
+                &mut node.value_mut().value
+            })),
+        }
     }
 
     #[inline(always)]
@@ -109,8 +133,15 @@ impl<K, V> RBTree<K, V> {
     }
 }
 
+#[derive(Debug)]
+pub enum InsertVacantError<'a, V> {
+    AllocError(AllocError),
+    Entry(&'a mut V),
+}
+
 impl<K, V, A: Allocator> RBTree<K, V, A> {
     pub const SIZE_OF_NODE: usize = raw::RawRBTree::<KeyValue<K, V>>::SIZE_OF_NODE;
+    pub const LAYOUT_OF_NODE: Layout = raw::RawRBTree::<KeyValue<K, V>>::LAYOUT_OF_NODE;
 
     #[inline]
     /// Creates a new `RBTree` with the given allocator.
@@ -211,16 +242,45 @@ impl<K, V, A: Allocator> RBTree<K, V, A> {
         ent.try_replace(value)
     }
 
+    /// Inserts a key-value pair into the tree, returning an Error if it is occupied.
+    #[inline]
+    pub fn try_insert_vacant<'a>(
+        &'a mut self,
+        key: K,
+        value: V,
+    ) -> Result<(), InsertVacantError<'a, V>>
+    where
+        K: QueryFor<K>,
+    {
+        let ent = self.entry(key);
+        ent.insert_vacant(value)
+    }
+
     #[inline]
     /// Returns the value associated with the given key, if it exists.
-    pub fn get<Q: QueryFor<K>>(&self, key: &Q) -> Option<&V> {
+    pub fn get<Q: ?Sized>(&self, key: &Q) -> Option<&V>
+    where
+        K: QueryFor<Q>,
+    {
         let (node, _, _) = self.raw.search(key);
         node.map(|n| unsafe { &n.as_ref().value().value })
     }
 
     #[inline]
+    /// Returns whether the RBTree contains a key.
+    pub fn contains_key<Q: ?Sized>(&self, key: &Q) -> bool
+    where
+        K: QueryFor<Q>,
+    {
+        self.get(key).is_some()
+    }
+
+    #[inline]
     /// Returns the value associated with the given key, if it exists.
-    pub fn get_mut<Q: QueryFor<K>>(&mut self, key: &Q) -> Option<&mut V> {
+    pub fn get_mut<Q: ?Sized>(&mut self, key: &Q) -> Option<&mut V>
+    where
+        K: QueryFor<Q>,
+    {
         let (node, _, _) = self.raw.search(key);
         node.map(|mut n| unsafe { &mut n.as_mut().value_mut().value })
     }
@@ -239,7 +299,10 @@ impl<K, V, A: Allocator> RBTree<K, V, A> {
     }
 
     /// Removes a key-value pair from the tree, returning the old value if it existed.
-    pub fn remove<Q: QueryFor<K>>(&mut self, key: &Q) -> Option<(K, V)> {
+    pub fn remove<Q: ?Sized>(&mut self, key: &Q) -> Option<(K, V)>
+    where
+        K: QueryFor<Q>,
+    {
         let (node, _, _) = self.raw.search(key);
         if let Some(node) = node {
             unsafe { Some(self.remove_node(node)) }

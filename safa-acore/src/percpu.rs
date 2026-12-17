@@ -19,7 +19,7 @@ use crate::{
     misc::VirtAddr,
 };
 
-#[unsafe(no_mangle)]
+#[libakernel::export]
 extern "C" fn __percpu_cpu_index() -> usize {
     cpu_index()
 }

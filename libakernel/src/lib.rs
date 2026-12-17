@@ -5,6 +5,7 @@
 #![feature(try_trait_v2)]
 #![feature(sync_unsafe_cell)]
 #![feature(core_io)]
+#![feature(arbitrary_self_types)]
 #![cfg_attr(not(test), feature(linkage))]
 
 extern crate alloc;

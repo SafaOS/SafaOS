@@ -1,0 +1,13 @@
+[package]
+name = "safa-io"
+version = "0.1.0"
+edition = "2024"
+description = "The core SafaOS I/O module"
+
+[lib]
+crate-type = ["cdylib"]
+name = "safa_io"
+
+[dependencies]
+ioapi = { path = "../ioapi" }
+libakernel = { path = "../../libakernel" }

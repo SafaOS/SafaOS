@@ -27,9 +27,10 @@ pub struct OpaqueSelf<'a> {
 
 impl<'a> OpaqueSelf<'a> {
     #[inline(always)]
-    pub const fn as_ptr(&self) -> NonNull<()> {
-        self.ptr
+    pub const fn as_ptr<T>(&self) -> NonNull<T> {
+        self.ptr.cast()
     }
+
     #[inline(always)]
     pub const fn new(ptr: NonNull<()>) -> Self {
         Self {

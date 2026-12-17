@@ -10,7 +10,7 @@
   "relocation-model": "pie",
   "dynamic-linking": true,
   "pre-link-args": {
-    "gnu-lld": ["-z", "now", "-Bsymbolic"]
+    "gnu-lld": ["-z", "now", "-Bsymbolic", "-Tlinker-aarch64.ld"]
   },
   "frame-pointer": "non-leaf",
   "position-independent-executables": true,

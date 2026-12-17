@@ -60,14 +60,14 @@ impl Ord for VMAKey {
     }
 }
 
-impl QueryFor<VMAKey> for VirtAddr {
-    fn compare(&self, key: &VMAKey) -> core::cmp::Ordering {
-        let addr = key.addr();
-        let max_addr = key.end_addr();
-        if *self >= max_addr {
+impl QueryFor<VirtAddr> for VMAKey {
+    fn compare(&self, query: &VirtAddr) -> core::cmp::Ordering {
+        let addr = self.addr();
+        let max_addr = self.end_addr();
+        if *query >= max_addr {
             return core::cmp::Ordering::Greater;
         }
-        if *self < addr {
+        if *query < addr {
             return core::cmp::Ordering::Less;
         }
         core::cmp::Ordering::Equal
@@ -80,18 +80,18 @@ struct PartialRegionLookup {
     max_addr: VirtAddr,
 }
 
-impl QueryFor<VMAKey> for PartialRegionLookup {
-    fn compare(&self, key: &VMAKey) -> core::cmp::Ordering {
+impl QueryFor<PartialRegionLookup> for VMAKey {
+    fn compare(&self, query: &PartialRegionLookup) -> core::cmp::Ordering {
         // This is more of a lookup then a comparison
-        let k_addr = key.addr();
-        let k_max_addr = key.end_addr();
+        let k_addr = self.addr();
+        let k_max_addr = self.end_addr();
 
-        let overlaps = (self.addr < k_max_addr) && (self.max_addr > k_addr);
+        let overlaps = (query.addr < k_max_addr) && (query.max_addr > k_addr);
         if overlaps {
             core::cmp::Ordering::Equal
         } else {
             // If the regions doesn't overlap, continue comparison with the start address
-            self.addr.cmp(&key.addr())
+            query.addr.cmp(&self.addr())
         }
     }
 }

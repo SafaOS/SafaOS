@@ -9,14 +9,20 @@ pub use rbtree::*;
 /// A query trait for searching a collection by key.
 ///
 /// K is the raw value type stored in the tree.
-pub trait QueryFor<K> {
+pub trait QueryFor<Q: ?Sized> {
     /// Match this against key, returning an [`Ordering`] indicating how the key compares to the value.
-    fn compare(&self, key: &K) -> Ordering;
+    fn compare(&self, key: &Q) -> Ordering;
 }
 
-/// Satisfy the idiomatic Borrow<K> search for collections
-impl<Q: Borrow<K>, K: Ord> QueryFor<K> for Q {
-    fn compare(&self, key: &K) -> Ordering {
-        self.borrow().cmp(key)
+pub trait RawQueryFor<Q: ?Sized> {
+    fn compare(&self, key: &Q) -> Ordering;
+}
+
+impl<K, Q: ?Sized + Ord> QueryFor<Q> for K
+where
+    K: Borrow<Q>,
+{
+    fn compare(&self, query: &Q) -> Ordering {
+        query.cmp(self.borrow())
     }
 }

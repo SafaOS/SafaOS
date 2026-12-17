@@ -23,7 +23,7 @@
   "relocation-model": "pie",
   "dynamic-linking": true,
   "pre-link-args": {
-    "gnu-lld": ["-z", "now", "-Bsymbolic"]
+    "gnu-lld": ["-z", "now", "-Bsymbolic", "-Tlinker-x86_64.ld"]
   },
   "frame-pointer": "non-leaf",
   "rustc-abi": "softfloat",

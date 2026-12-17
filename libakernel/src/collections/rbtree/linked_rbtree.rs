@@ -344,13 +344,19 @@ impl<K, V, A: Allocator> LinkedRBTree<K, V, A> {
 
     #[inline(always)]
     /// Returns the value associated with the given key, if it exists.
-    pub fn get<Q: QueryFor<K>>(&self, key: &Q) -> Option<&V> {
+    pub fn get<Q: ?Sized>(&self, key: &Q) -> Option<&V>
+    where
+        K: QueryFor<Q>,
+    {
         let node = self.tree.get(key)?;
         Some(&node.value)
     }
 
     /// Returns a cursor to the node with the given key, if it doesn't exist cursor points to a ghost node.
-    pub fn cursor_to<Q: QueryFor<K>>(&self, key: &Q) -> Cursor<'_, K, V, A> {
+    pub fn cursor_to<Q: ?Sized>(&self, key: &Q) -> Cursor<'_, K, V, A>
+    where
+        K: QueryFor<Q>,
+    {
         let (node, _, _) = self.tree.raw().search(key);
         Cursor {
             ptr: node.map(|n| SortedNodePtr(n)),
@@ -359,7 +365,10 @@ impl<K, V, A: Allocator> LinkedRBTree<K, V, A> {
     }
 
     /// Returns a mutable cursor to the node with the given key, if it doesn't exist cursor points to a ghost node.
-    pub fn cursor_mut_to<Q: QueryFor<K>>(&mut self, key: &Q) -> CursorMut<'_, K, V, A> {
+    pub fn cursor_mut_to<Q: ?Sized>(&mut self, key: &Q) -> CursorMut<'_, K, V, A>
+    where
+        K: QueryFor<Q>,
+    {
         let (node, _, _) = self.tree.raw().search(key);
         CursorMut {
             ptr: node.map(|n| SortedNodePtr(n)),
@@ -404,7 +413,10 @@ impl<K, V, A: Allocator> LinkedRBTree<K, V, A> {
 
     #[inline(always)]
     /// Returns a mutable reference to the value associated with the given key, if it exists.
-    pub fn get_mut<Q: QueryFor<K>>(&mut self, key: &Q) -> Option<&mut V> {
+    pub fn get_mut<Q: ?Sized>(&mut self, key: &Q) -> Option<&mut V>
+    where
+        K: QueryFor<Q>,
+    {
         let node = self.tree.get_mut(key)?;
         Some(&mut node.value)
     }
@@ -488,7 +500,10 @@ impl<K, V, A: Allocator> LinkedRBTree<K, V, A> {
     }
 
     /// Removes a key-value pair from the tree, returning the value if it existed.
-    pub fn remove<Q: QueryFor<K>>(&mut self, key: &Q) -> Option<(K, V)> {
+    pub fn remove<Q: ?Sized>(&mut self, key: &Q) -> Option<(K, V)>
+    where
+        K: QueryFor<Q>,
+    {
         self.tree.remove(key).map(|(k, v)| {
             v.unlink(self);
             (k, v.value)

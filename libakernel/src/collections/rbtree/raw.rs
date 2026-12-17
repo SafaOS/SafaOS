@@ -2,9 +2,9 @@
 //!
 //! based on wikipedia's article.
 
-use core::{cmp::Ordering, fmt::Debug, ptr::NonNull};
+use core::{alloc::Layout, cmp::Ordering, fmt::Debug, ptr::NonNull};
 
-use crate::collections::QueryFor;
+use crate::collections::RawQueryFor;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Represents the color of an RBTree's Node to follow 2 of the requirements:
@@ -249,6 +249,8 @@ impl<T: core::fmt::Debug> RawRBTree<T> {
 
 impl<T> RawRBTree<T> {
     pub const SIZE_OF_NODE: usize = size_of::<Node<T>>();
+    pub const LAYOUT_OF_NODE: Layout = Layout::new::<Node<T>>();
+
     pub const fn new() -> Self {
         Self { root: None }
     }
@@ -712,20 +714,23 @@ impl<T> RawRBTree<T> {
 
 impl<T> RawRBTree<T> {
     /// Given a search key, returns a `(node, parent, direction)` tuple.
-    pub fn search<Q: QueryFor<T>>(
+    pub fn search<Q: ?Sized>(
         &self,
         key: &Q,
     ) -> (
         Option<NonNull<Node<T>>>,
         Option<NonNull<Node<T>>>,
         Direction,
-    ) {
+    )
+    where
+        T: RawQueryFor<Q>,
+    {
         let mut node = self.root;
         let mut parent = None;
         let mut direction = Direction::Left;
 
         while let Some(n) = node {
-            let cmp = key.compare(&unsafe { n.as_ref() }.value);
+            let cmp = (&unsafe { n.as_ref() }.value).compare(key);
             if cmp == Ordering::Equal {
                 return (Some(n), parent, direction);
             }
